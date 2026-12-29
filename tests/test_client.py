@@ -402,6 +402,33 @@ def test_a_slow_consumer_does_not_end_the_stream(monkeypatch, replies):
     assert handled > 1
 
 
+def test_a_long_timeout_does_not_delay_keep_alives(monkeypatch):
+    """A read which blocks for the whole timeout still leaves time for them."""
+    import intellipy.client as module
+
+    clock = FakeClock(0.0)
+    monkeypatch.setattr(module, "time", clock)
+
+    class BlockingSocket(FakeSocket):
+        timeout = 60.0
+
+        def set_timeout(self, timeout):
+            self.timeout = timeout
+
+        def receive(self):
+            clock.now += self.timeout + 0.01
+            raise TimeoutError
+
+    client = make_client()
+    client.socket = BlockingSocket()
+    client.timeout = 60.0
+    client.keep_alive_time = 9.0
+    with pytest.warns(UserWarning, match="nothing received"):
+        list(client.stream())
+    assert len([m for m in client.socket.sent if b"\x0c\x16" in m]) >= 2
+    assert client.socket.timeout == 60.0  # as before
+
+
 def connect_indication():
     """Enough of a connect indication to be recognised as one."""
     return b"\x00\x00\x01\x00" + bytes(100)

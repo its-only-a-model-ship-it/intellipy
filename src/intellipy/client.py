@@ -1028,7 +1028,7 @@ class IntellivueClient:
 
         while ends is None or time.monotonic() < ends:
             try:
-                message = self.socket.receive()
+                message = self._receive_within(keep_alive_period)
             except TimeoutError:
                 message = None
             except OSError:
@@ -1074,6 +1074,20 @@ class IntellivueClient:
             if self.keep_alive_time and now - last_sent > keep_alive_period:
                 self.socket.send(self.codec.writeData("MDSSinglePollAction"))
                 last_sent = now
+
+    def _receive_within(self, seconds):
+        """Receive a message, waiting at most `seconds` if `timeout` is longer.
+
+        Keep-alives are sent between reads, so a read must not outlast the time
+        until the next one.
+        """
+        if not self.keep_alive_time or self.timeout <= seconds:
+            return self.socket.receive()
+        self.socket.set_timeout(seconds)
+        try:
+            return self.socket.receive()
+        finally:
+            self.socket.set_timeout(self.timeout)
 
     def stream_to_queues(self, numeric_queue=None, wave_queue=None, alarm_queue=None,
                          duration=None, enum_queue=None):
